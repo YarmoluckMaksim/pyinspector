@@ -3,18 +3,18 @@ from dataclasses import dataclass
 
 @dataclass(order=True)
 class Finding:
-    file: str # file name
-    line: int # где проблема найдена
-    code: str # что это за проблема
-    message: str # что она нарушила 
+    file: str 
+    line: int 
+    code: str # kod pravidla napr TOO_MANY_ARGUMENTS
+    message: str # popis problemu 
 
 
 @dataclass
 class Config:
-    max_args: int = 5  # максимальная допустимая количество аргументов
-    max_nesting: int = 3  # максимальная вложенность блоков (if, for, while, try)
-    max_complexity: int = 10  # максимальная количество развилок в функции
-    max_function_length: int = 50  # максимальная длинна функции в строках
+    max_args: int = 5
+    max_nesting: int = 3  # max hloubka vnoreni bloku (if, for, while, try)
+    max_complexity: int = 10  # max cyklomaticka slozitost funkce
+    max_function_length: int = 50
 
 
 @dataclass
