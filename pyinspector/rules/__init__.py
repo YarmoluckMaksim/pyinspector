@@ -1,1 +1,4 @@
 from pyinspector.rules import too_many_arguments
+from pyinspector.rules import deep_nesting
+from pyinspector.rules import unused_import
+from pyinspector.rules import complex_function
