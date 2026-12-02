@@ -6,6 +6,8 @@ from pyinspector.models import Config, Context, Stats
 from pyinspector.registry import RULES
 import pyinspector.rules
 
+EXCLUDED_DIRS = { "venv", ".venv", ".git", "__pycache__"}
+
 
 class Analyzer:
 
@@ -30,6 +32,9 @@ class Analyzer:
         files = sorted(path.rglob("*.py"))
 
         for file in files:
+
+            if any(excluded in file.parts for excluded in EXCLUDED_DIRS):
+                continue
 
             stats.files += 1
 
