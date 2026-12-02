@@ -20,3 +20,6 @@ def calculate():
 def complicated_function(a, b, c, d, e, f, g, h, i, j, k):
     if a and b and c and d and e and f and g and h and i and j and k:
         print("High complexity")
+
+async def fetch(a, b, c, d, e, f, g):
+    pass

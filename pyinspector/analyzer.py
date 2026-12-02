@@ -2,7 +2,7 @@
 import ast
 from pathlib import Path
 
-from pyinspector.models import Config, Context, Stats
+from pyinspector.models import Config, Context, Stats, Finding
 from pyinspector.registry import RULES
 import pyinspector.rules
 
@@ -45,6 +45,12 @@ class Analyzer:
             except (SyntaxError, UnicodeDecodeError, OSError) as error:
                 stats.syntax_errors += 1
                 self.syntax_errors.append((str(file), error))
+                findings.append(Finding(
+                    file=str(file.relative_to(path)),
+                    line=getattr(error, 'lineno', 0) or 0,
+                    code="SYNTAX_ERROR",
+                    message=f"Cannot parse file: {error}"
+                ))
                 continue
 
             # Pocitani statistik
