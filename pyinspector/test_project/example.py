@@ -23,3 +23,10 @@ def complicated_function(a, b, c, d, e, f, g, h, i, j, k):
 
 async def fetch(a, b, c, d, e, f, g):
     pass
+
+class Shop:
+    def add(self, a, b, c, d, e):
+        pass
+
+def flex(a, *args, b, c, d, e, **kwargs):
+    pass
