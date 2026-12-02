@@ -1,0 +1,1 @@
+from pyinspector.rules import too_many_arguments
