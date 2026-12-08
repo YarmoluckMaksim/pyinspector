@@ -1,5 +1,9 @@
 import os
 import math
+
+import example_wing
+import example_wing2
+
 def example():
     if True:
         for i in range(5):
