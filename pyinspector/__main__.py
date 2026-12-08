@@ -1,27 +1,40 @@
 import sys
 from pyinspector.analyzer import Analyzer
-from pyinspector.report import format_report
+from pyinspector.report import format_report, paint, GREEN, RED
 from pyinspector.imports import build_import_graph, format_import_tree, find_cycles
+import argparse
+from pyinspector.models import Config
 
 def main():
-    if len(sys.argv) < 2:
-        print("Usage: python -m pyinspector <project_dir>")
-        sys.exit(1)
-    else:
-        path = sys.argv[1]
+    parser = argparse.ArgumentParser(prog="pyinspector", description="Static analyzer for Python projects.")
+    parser.add_argument("project_dir", help="path to the project folder")
+    parser.add_argument("--max-args", type=int, default=5)
+    parser.add_argument("--max-nesting", type=int, default=3)
+    parser.add_argument("--max-complexity", type=int, default=10)
+    parser.add_argument("--max-function-length", type=int, default=50)
+    args = parser.parse_args()
+
+    path = args.project_dir
+    config = Config(
+        max_args=args.max_args,
+        max_nesting=args.max_nesting,
+        max_complexity=args.max_complexity,
+        max_function_length=args.max_function_length,
+    )
     try:
-        findings, stats = Analyzer().analyze(path)
-        print(format_report(findings, stats))
+        findings, stats = Analyzer(config).analyze(path)
+        color = sys.stdout.isatty()
+        print(format_report(findings, stats, color=color))
         graph = build_import_graph(path)
         print("\nImport graph:")
         print(format_import_tree(graph))
         cycles = find_cycles(graph)
         if cycles:
-            print("\nCircular imports:")
+            print(paint("\nCircular imports:", RED, color))
             for cycle in cycles:
-                print("  " + " -> ".join(cycle))
+                print(paint("  " + " -> ".join(cycle), RED, color))
         else:
-            print("\nNo circular imports.")
+            print(paint("\nNo circular imports.", GREEN, color))
     except (FileNotFoundError, NotADirectoryError) as e:
         print(f"Error: {e}")
         sys.exit(1)

@@ -9,7 +9,7 @@ Semestrální projekt do předmětu **Úvod do Pythonu (UAI/324)**, Přírodově
 ## Požadavky
 
 - Python **3.10+**
-- **Žádné externí závislosti**: analyzátor používá jen standardní knihovnu (`ast`, `pathlib`, `dataclasses`, `abc`, `sys`).
+- **Žádné externí závislosti**: analyzátor používá jen standardní knihovnu (`ast`, `pathlib`, `dataclasses`, `abc`, `argparse`, `sys`).
 - Pro spuštění testů: `pytest`.
 
 ## Spuštění
@@ -33,7 +33,7 @@ pip install -e .
 pyinspector ./eshop
 ```
 
-Bez argumentu program vypíše nápovědu. Pokud složka neexistuje nebo nejde o složku, vypíše chybu a skončí s návratovým kódem `1`.
+Nápověda: `python -m pyinspector --help`. Pokud složka neexistuje nebo nejde o složku, program vypíše chybu a skončí s návratovým kódem `1`.
 
 ## Ukázka výstupu
 
@@ -60,6 +60,8 @@ No circular imports.
 ```
 
 Každý nález obsahuje **soubor, řádek, kód pravidla a vysvětlení**. Nálezy jsou seřazené podle souboru a řádku, takže výstup je **deterministický** a vhodný pro testování.
+
+V terminálu je výstup **barevný**: závažné nálezy (`SYNTAX_ERROR`, `COMPLEX_FUNCTION`) červeně, ostatní žlutě, umístění šedě. Když se výstup přesměruje do souboru nebo jiného programu (např. v testech), barvy se automaticky vypnou.
 
 ---
 
@@ -105,6 +107,8 @@ if a:                # hloubka 1
                 ...
 ```
 
+Nález se hlásí pro každý blok nad limitem. Vnořená funkce začíná s hloubkou 0 a po jejím konci se obnoví předchozí hloubka.
+
 ### UNUSED_IMPORT
 
 Pravidlo zjistí všechna jména zavedená příkazy `import` a `from ... import` a ohlásí ta, která se v modulu nikde nečtou.
@@ -120,8 +124,6 @@ Pravidlo zjistí všechna jména zavedená příkazy `import` a `from ... import
 
 ### COMPLEX_FUNCTION
 
-Vnořené funkce se do složitosti vnější funkce nepočítají, hodnotí se samostatně.
-
 Používá se **zjednodušená cyklomatická složitost**:
 
 - základ funkce = **1**,
@@ -131,6 +133,8 @@ Používá se **zjednodušená cyklomatická složitost**:
 Příklad: `if a and b and c:` přidá 1 za `if` a 2 za výraz se třemi operandy. Celková složitost funkce s touto jedinou podmínkou je tedy `1 + 1 + 2 = 4`.
 
 Nepočítají se: `except`, `with`, ternární výraz (`x if c else y`), podmínky v comprehension a `match/case`.
+
+Vnořené funkce se do složitosti vnější funkce nepočítají, hodnotí se samostatně.
 
 ### LONG_FUNCTION
 
@@ -159,6 +163,7 @@ PyInspector nehodnotí jen izolované soubory, ale i vazby mezi nimi.
 ---
 
 ## Známá omezení
+
 - **`UNUSED_IMPORT`:**
   - neřeší `__all__`: import, který se jen re-exportuje, se nahlásí jako nepoužitý;
   - nevidí jména použitá pouze v řetězcových anotacích (`"Foo"`).
@@ -168,7 +173,20 @@ PyInspector nehodnotí jen izolované soubory, ale i vazby mezi nimi.
 
 ## Konfigurace limitů
 
-Limity jsou v datové třídě `Config` (`pyinspector/models.py`):
+Limity lze nastavit přímo z příkazové řádky:
+
+```bash
+python -m pyinspector ./eshop --max-args 7 --max-complexity 15
+```
+
+| Volba | Výchozí hodnota |
+|---|---|
+| `--max-args` | 5 |
+| `--max-nesting` | 3 |
+| `--max-complexity` | 10 |
+| `--max-function-length` | 50 |
+
+Ve výchozím stavu jsou limity v datové třídě `Config` (`pyinspector/models.py`):
 
 ```python
 @dataclass
@@ -179,7 +197,7 @@ class Config:
     max_function_length: int = 50
 ```
 
-Vlastní limity lze předat analyzátoru:
+Při použití z Pythonu lze vlastní limity předat analyzátoru:
 
 ```python
 from pyinspector.analyzer import Analyzer
@@ -198,11 +216,11 @@ Při procházení projektu se přeskakují složky `venv`, `.venv`, `.git` a `__
 
 ```
 pyinspector/
-├── __main__.py      # CLI: python -m pyinspector <složka>
+├── __main__.py      # CLI: python -m pyinspector <složka> [volby]
 ├── analyzer.py      # prochází soubory, parsuje AST, spouští pravidla, počítá statistiky
 ├── models.py        # datové třídy Finding, Config, Stats, Context
 ├── registry.py      # základní třída Rule, dekorátor @register_rule, registr RULES
-├── report.py        # textový report
+├── report.py        # textový (barevný) report
 ├── imports.py       # graf importů, kruhové závislosti, strom
 └── rules/           # jednotlivá pravidla
 tests/               # unit a integrační testy (pytest)
