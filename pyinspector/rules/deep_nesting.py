@@ -18,12 +18,16 @@ class DeepNesting(Rule):
                 self.depth = 0
 
             def visit_FunctionDef(self, node):
-                self.depth = 0
-                self.generic_visit(node)
+                self.visit_function(node)
 
             def visit_AsyncFunctionDef(self, node):
+                self.visit_function(node)
+
+            def visit_function(self, node):
+                saved_depth = self.depth
                 self.depth = 0
                 self.generic_visit(node)
+                self.depth = saved_depth
 
             def visit_If(self, node):
                 self.check_nesting(node)

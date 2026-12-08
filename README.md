@@ -1,2 +1,274 @@
-# pyinspector
-Static analyzer for Python projects (UAI/324 semester project)
+# PyInspector – statický analyzátor Python projektů
+
+PyInspector prochází Python projekt **bez jeho spuštění**, měří jeho strukturu a hledá potenciální problémy. Je to zjednodušená obdoba nástrojů `pylint` nebo `ruff`. Analýza je postavená na standardním modulu `ast`, který převede Python kód do stromové reprezentace.
+
+Semestrální projekt do předmětu **Úvod do Pythonu (UAI/324)**, Přírodovědecká fakulta JU.
+
+---
+
+## Požadavky
+
+- Python **3.10+**
+- **Žádné externí závislosti**: analyzátor používá jen standardní knihovnu (`ast`, `pathlib`, `dataclasses`, `abc`, `sys`).
+- Pro spuštění testů: `pytest`.
+
+## Spuštění
+
+Z kořenové složky repozitáře:
+
+```bash
+python -m pyinspector <složka_projektu>
+```
+
+Příklad:
+
+```bash
+python -m pyinspector ./eshop
+```
+
+Volitelně lze balíček nainstalovat a používat příkaz `pyinspector`:
+
+```bash
+pip install -e .
+pyinspector ./eshop
+```
+
+Bez argumentu program vypíše nápovědu. Pokud složka neexistuje nebo nejde o složku, vypíše chybu a skončí s návratovým kódem `1`.
+
+## Ukázka výstupu
+
+```
+main.py:1: UNUSED_IMPORT - Import 'database' is not used.
+users.py:10: TOO_MANY_ARGUMENTS - Function create_user has 6 parameters.
+database.py:20: COMPLEX_FUNCTION - Function load_orders has complexity 12, exceeding limit of 10.
+
+Total files analyzed: 4
+Total functions: 32
+Total classes: 6
+Total imports: 18
+Total syntax errors: 0
+Total issues found: 3
+
+Import graph:
+main
+  +-- database
+  +-- users
+  |     +-- database
+  +-- utils
+
+No circular imports.
+```
+
+Každý nález obsahuje **soubor, řádek, kód pravidla a vysvětlení**. Nálezy jsou seřazené podle souboru a řádku, takže výstup je **deterministický** a vhodný pro testování.
+
+---
+
+## Pravidla a jak se počítají metriky
+
+Všechna pravidla kontrolují běžné funkce (`def`) i asynchronní funkce (`async def`).
+
+| Kód | Co hlídá | Výchozí limit |
+|---|---|---|
+| `TOO_MANY_ARGUMENTS` | příliš mnoho parametrů funkce | 5 |
+| `DEEP_NESTING` | příliš hluboké vnoření bloků | 3 |
+| `UNUSED_IMPORT` | importované jméno se v modulu nepoužívá | – |
+| `COMPLEX_FUNCTION` | vysoká cyklomatická složitost | 10 |
+| `LONG_FUNCTION` | příliš dlouhá funkce | 50 řádků |
+| `SYNTAX_ERROR` | soubor nejde naparsovat | – |
+
+Nález vzniká, když hodnota limit **překročí** (hodnota rovná limitu je v pořádku).
+
+### TOO_MANY_ARGUMENTS
+
+Počet parametrů funkce je součet:
+
+- poziční parametry (včetně parametrů před `/`),
+- keyword-only parametry (za `*`),
+- `+1` za `*args`,
+- `+1` za `**kwargs`.
+
+Pokud se první parametr jmenuje `self` nebo `cls`, **nepočítá se**: u metod nejde o skutečný argument volajícího.
+
+Příklad: `def flex(a, *args, b, c, d, e, **kwargs)` má 7 parametrů.
+
+### DEEP_NESTING
+
+Hloubku vnoření zvyšují bloky `if`, `for`, `async for`, `while` a `try`. Každý další vnořený blok zvyšuje hloubku o 1. Bloky `with`, `async with`, `match` a `try/except*` se nepočítají.
+
+`elif` se počítá jako další vnořený `if`, protože v AST leží ve větvi `orelse` předchozího `if`.
+
+```python
+if a:                # hloubka 1
+    for x in y:      # hloubka 2
+        if x:        # hloubka 3
+            while z: # hloubka 4 → překračuje limit 3
+                ...
+```
+
+### UNUSED_IMPORT
+
+Pravidlo zjistí všechna jména zavedená příkazy `import` a `from ... import` a ohlásí ta, která se v modulu nikde nečtou.
+
+- Za použití se považuje výskyt jména ve výrazu (uzel `ast.Name` v kontextu čtení). U `os.path.join(...)` stačí výskyt `os`.
+- Kontroluje se jméno, pod kterým je import v modulu dostupný:
+  - `import numpy as np` → `np`,
+  - `import a.b` → `a`,
+  - `from x import y` → `y`.
+- Ve zprávě se ukazuje původní název importu.
+- `from x import *` se přeskakuje.
+- Použití se hledá v celém souboru, bez rozlišení oborů platnosti (scope).
+
+### COMPLEX_FUNCTION
+
+Vnořené funkce se do složitosti vnější funkce nepočítají, hodnotí se samostatně.
+
+Používá se **zjednodušená cyklomatická složitost**:
+
+- základ funkce = **1**,
+- **+1** za každé `if` (včetně `elif`), `for`, `async for`, `while`, `try`,
+- logické výrazy `and` / `or` přidávají **počet operandů − 1**, tj. +1 za každý další operand.
+
+Příklad: `if a and b and c:` přidá 1 za `if` a 2 za výraz se třemi operandy. Celková složitost funkce s touto jedinou podmínkou je tedy `1 + 1 + 2 = 4`.
+
+Nepočítají se: `except`, `with`, ternární výraz (`x if c else y`), podmínky v comprehension a `match/case`.
+
+### LONG_FUNCTION
+
+Délka funkce = `end_lineno - lineno + 1`, tj. počet řádků od řádku s `def` po poslední řádek těla. Počítají se i prázdné řádky, komentáře a docstring.
+
+### SYNTAX_ERROR
+
+Pokud soubor obsahuje syntaktickou chybu (nebo ho nejde přečíst jako UTF-8), zapíše se nález `SYNTAX_ERROR` s číslem řádku chyby a **analýza pokračuje** dalšími soubory.
+
+---
+
+## Analýza celého projektu: graf importů
+
+PyInspector nehodnotí jen izolované soubory, ale i vazby mezi nimi.
+
+1. **Sběr importů**: z každého souboru se vezmou názvy importovaných modulů. Bere se jen první část názvu (`os.path` → `os`). Relativní importy (`from . import x`) se zatím přeskakují.
+2. **Rozlišení modulů**: **projektový** modul je takový, pro který v projektu existuje soubor (`users.py` → `users`). Ostatní (standardní knihovna jako `os`, `math`, `sqlite3` i externí balíčky) se do grafu nezahrnují.
+3. **Graf** je slovník `modul → množina projektových modulů, které importuje`.
+4. **Kruhové závislosti** se hledají průchodem do hloubky (DFS). Program si pamatuje aktuální cestu; pokud narazí na modul, který už na cestě je, našel cyklus.
+   ```
+   Circular imports:
+     database -> users -> database
+   ```
+5. **Strom importů** začíná u modulů, které nikdo neimportuje (vstupní body, např. `main`). Při cyklu se strom dál nezanořuje, aby výpis nebyl nekonečný.
+
+---
+
+## Známá omezení
+- **`UNUSED_IMPORT`:**
+  - neřeší `__all__`: import, který se jen re-exportuje, se nahlásí jako nepoužitý;
+  - nevidí jména použitá pouze v řetězcových anotacích (`"Foo"`).
+- **Graf importů:** název modulu se odvozuje z názvu souboru; relativní importy se zatím přeskakují.
+
+---
+
+## Konfigurace limitů
+
+Limity jsou v datové třídě `Config` (`pyinspector/models.py`):
+
+```python
+@dataclass
+class Config:
+    max_args: int = 5
+    max_nesting: int = 3
+    max_complexity: int = 10
+    max_function_length: int = 50
+```
+
+Vlastní limity lze předat analyzátoru:
+
+```python
+from pyinspector.analyzer import Analyzer
+from pyinspector.models import Config
+
+findings, stats = Analyzer(Config(max_args=7, max_function_length=30)).analyze("./eshop")
+```
+
+## Ignorované složky
+
+Při procházení projektu se přeskakují složky `venv`, `.venv`, `.git` a `__pycache__`.
+
+---
+
+## Architektura
+
+```
+pyinspector/
+├── __main__.py      # CLI: python -m pyinspector <složka>
+├── analyzer.py      # prochází soubory, parsuje AST, spouští pravidla, počítá statistiky
+├── models.py        # datové třídy Finding, Config, Stats, Context
+├── registry.py      # základní třída Rule, dekorátor @register_rule, registr RULES
+├── report.py        # textový report
+├── imports.py       # graf importů, kruhové závislosti, strom
+└── rules/           # jednotlivá pravidla
+tests/               # unit a integrační testy (pytest)
+```
+
+Průběh analýzy:
+
+1. `Analyzer` najde všechny `.py` soubory (seřazené, bez ignorovaných složek).
+2. Každý soubor převede pomocí `ast.parse` na strom.
+3. Pro každý strom spustí všechna zaregistrovaná pravidla `check(tree, context)`.
+4. Pravidla vrací nálezy typu `Finding`; analyzátor zároveň počítá `Stats`.
+5. `report.py` vytvoří textový výstup, `imports.py` přidá graf importů.
+
+### Přidání nového pravidla
+
+Architektura umožňuje přidat pravidlo **bez úprav analyzátoru**:
+
+1. Vytvořit soubor v `pyinspector/rules/`:
+
+   ```python
+   import ast
+
+   from pyinspector.models import Finding
+   from pyinspector.registry import Rule, register_rule
+
+
+   @register_rule
+   class MyRule(Rule):
+       code = "MY_RULE"
+
+       def check(self, tree, context):
+           for node in ast.walk(tree):
+               ...
+               yield Finding(
+                   file=context.file,
+                   line=node.lineno,
+                   code=self.code,
+                   message="...",
+               )
+   ```
+
+2. Přidat import do `pyinspector/rules/__init__.py`:
+
+   ```python
+   from pyinspector.rules import my_rule
+   ```
+
+Dekorátor `@register_rule` pravidlo zapíše do registru a analyzátor ho automaticky spustí.
+
+---
+
+## Testy
+
+```bash
+python -m pytest
+```
+
+Testy obsahují:
+
+- **unit testy** pro každé pravidlo (hraniční hodnoty, `async` funkce, vnořené funkce),
+- **integrační testy**: analýza více souborů, pokračování po syntaktické chybě, deterministické pořadí, chybné cesty, textový report a spuštění CLI jako podprocesu.
+
+---
+
+## Tým
+
+- Nehasil Petr
+- David Vesely
+- Maksym Yarmoliuk

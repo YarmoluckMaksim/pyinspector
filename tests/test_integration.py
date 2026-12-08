@@ -89,11 +89,11 @@ def test_cli_analyzes_fixture_project(integration_project):
     assert "Total files analyzed: 2" in result.stdout
 
 
-def test_cli_rejects_missing_project(tmp_path):
+def test_cli_rejects_missing_project(tmp_path, integration_project):
     # The CLI should print an error and use a nonzero exit status for missing paths.
 
     # Project root is only needed as a valid subprocess working directory.
-    project_root = tmp_path.parent
+    project_root = integration_project.parents[2]
     missing = tmp_path / "missing_project"
 
     result = subprocess.run(

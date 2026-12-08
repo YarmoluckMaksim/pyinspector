@@ -1,4 +1,3 @@
-
 import ast
 
 from pyinspector.models import Finding
@@ -16,6 +15,12 @@ class ComplexFunction(Rule):
 
             def __init__(self):
                 self.complexity = 1
+
+            def visit_FunctionDef(self, node):
+                pass  # vnořené funkce se počítají zvlášť
+
+            def visit_AsyncFunctionDef(self, node):
+                pass
 
             def visit_If(self, node):
                 self.complexity += 1
@@ -44,7 +49,8 @@ class ComplexFunction(Rule):
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 visitor = ComplexityVisitor()
-                visitor.visit(node)
+                for stmt in node.body:
+                    visitor.visit(stmt)
 
                 if visitor.complexity > context.config.max_complexity:
                     findings.append(
