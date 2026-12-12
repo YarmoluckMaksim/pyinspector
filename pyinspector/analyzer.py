@@ -5,6 +5,7 @@ from pathlib import Path
 
 from pyinspector.models import Config, Context, Stats, Finding
 from pyinspector.registry import RULES
+from pyinspector.imports import build_import_graph, cycle_findings
 # Import balíčku pravidel je nutný kvůli vedlejšímu efektu: pravidla se při
 # importu zaregistrují do RULES pomocí dekorátoru register_rule.
 import pyinspector.rules
@@ -128,6 +129,9 @@ class Analyzer:
                         code="RULE_ERROR",
                         message=f"Rule {rule.code} failed: {error!r}",
                     ))
+
+        graph = build_import_graph(str(path))
+        findings.extend(cycle_findings(graph))
 
         findings.sort()
 

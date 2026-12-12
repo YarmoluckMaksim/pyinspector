@@ -3,6 +3,7 @@ import ast
 from pyinspector.imports import (
     build_import_graph,
     collect_imports,
+    cycle_findings,
     find_cycles,
     format_import_tree,
 )
@@ -204,3 +205,48 @@ def test_tree_of_graph_that_is_one_cycle():
 
 def test_tree_of_empty_graph():
     assert format_import_tree({}) == "(no modules)"
+
+
+def test_cycle_findings_no_cycles():
+    graph = {"main": {"users"}, "users": {"database"}, "database": set()}
+    assert cycle_findings(graph) == []
+
+
+def test_cycle_findings_detects_cycle():
+    graph = {"a": {"b"}, "b": {"a"}}
+
+    findings = cycle_findings(graph)
+
+    assert len(findings) == 1
+    assert findings[0].file == "a.py"
+    assert findings[0].line == 1
+    assert findings[0].code == "CIRCULAR_IMPORT"
+    assert findings[0].message == "Circular import: a -> b -> a"
+
+
+def test_cycle_findings_detects_longer_cycle():
+    graph = {"a": {"b"}, "b": {"c"}, "c": {"a"}}
+
+    findings = cycle_findings(graph)
+
+    assert len(findings) == 1
+    assert findings[0].code == "CIRCULAR_IMPORT"
+    assert findings[0].message == "Circular import: a -> b -> c -> a"
+
+
+def test_cycle_findings_multiple_cycles():
+    graph = {"a": {"b", "c"}, "b": {"a"}, "c": {"a", "d"}, "d": {"e"}, "e": {"c"}}
+
+    findings = cycle_findings(graph)
+
+    assert {finding.code for finding in findings} == {"CIRCULAR_IMPORT"}
+    assert len(findings) == 3
+
+
+def test_cycle_findings_nested_cycles():
+    graph = {"a": {"b"}, "b": {"c"}, "c": {"a", "d"}, "d": {"e"}, "e": {"f"}, "f": {"d"}}
+
+    findings = cycle_findings(graph)
+
+    assert {finding.code for finding in findings} == {"CIRCULAR_IMPORT"}
+    assert len(findings) == 2

@@ -1,5 +1,6 @@
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -148,12 +149,27 @@ def test_deeply_nested_expression_becomes_syntax_error(tmp_path):
     assert ("ok.py", "UNUSED_IMPORT") in [(f.file, f.code) for f in findings]
 
 
-def test_null_byte_becomes_syntax_error(tmp_path):
-    # ast.parse raises ValueError for source code containing a null byte.
-    (tmp_path / "nul.py").write_bytes(b"x = 1\x00\n")
+def test_null_byte_becomes_syntax_error(tmp_path, monkeypatch):
+    # Windows and antivirus tooling may remove a real temp file containing a null byte.
+    # Mock discovery and bytes instead, while keeping ast.parse() real.
+    nul_file = tmp_path / "nul.py"
+
+    original_read_bytes = Path.read_bytes
+
+    monkeypatch.setattr(
+        Path,
+        "rglob",
+        lambda self, pattern="*.py": [nul_file] if self == tmp_path and pattern == "*.py" else [],
+    )
+    monkeypatch.setattr(
+        Path,
+        "read_bytes",
+        lambda self: b"x = 1\x00\n" if self == nul_file else original_read_bytes(self),
+    )
 
     findings, stats = Analyzer().analyze(str(tmp_path))
 
+    assert stats.files == 1
     assert stats.syntax_errors == 1
     assert findings[0].code == "SYNTAX_ERROR"
 

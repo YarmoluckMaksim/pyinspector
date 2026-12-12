@@ -3,7 +3,10 @@
 import ast
 from pathlib import Path
 
-from pyinspector.analyzer import EXCLUDED_DIRS, PARSE_ERRORS
+from pyinspector.models import Finding
+
+
+EXCLUDED_DIRS: set[str] = {"venv", ".venv", ".git", "__pycache__"}
 
 
 def collect_imports(tree: ast.AST) -> set[str]:
@@ -60,7 +63,7 @@ def build_import_graph(project_path: str) -> dict[str, set[str]]:
             tree = ast.parse(file.read_bytes(), filename=str(file))
         # Nečitelný soubor nemá zastavit stavbu grafu; přidáme ho jako uzel
         # bez hran. Chybu samotnou už hlásí Analyzer jako SYNTAX_ERROR.
-        except PARSE_ERRORS:
+        except (SyntaxError, UnicodeDecodeError, OSError, RecursionError, MemoryError, ValueError):
             graph.setdefault(name, set())
             continue
         # Průnik s moduly projektu odfiltruje standardní knihovnu a cizí
@@ -178,3 +181,20 @@ def format_import_tree(graph: dict[str, set[str]]) -> str:
             lines.append(node)
             draw(node, "  ", {node})
     return "\n".join(lines)
+
+
+def cycle_findings(graph: dict[str, set[str]]) -> list[Finding]:
+    """Převede nalezené kruhové importy na běžné nálezy projektu."""
+    findings: list[Finding] = []
+
+    for cycle in find_cycles(graph):
+        source = cycle[0]
+        cycle_text = " -> ".join(cycle)
+        findings.append(Finding(
+            file=f"{source}.py",
+            line=1,
+            code="CIRCULAR_IMPORT",
+            message=f"Circular import: {cycle_text}",
+        ))
+
+    return findings
