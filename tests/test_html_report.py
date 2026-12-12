@@ -1,5 +1,6 @@
 import subprocess
 import sys
+from pathlib import Path
 
 from pyinspector.html_report import format_html_report
 from pyinspector.models import Finding, Stats
@@ -105,3 +106,69 @@ def test_cli_reports_unwritable_html_path(tmp_path, integration_project):
     assert result.returncode == 1
     assert "Error: cannot write HTML report" in result.stderr
     assert "Traceback" not in result.stderr
+
+
+def test_cycle_finding_is_included_in_html_issues_and_graph():
+    # CIRCULAR_IMPORT must be present in both the issue table and graph report.
+    findings = [Finding("a.py", 1, "CIRCULAR_IMPORT", "Circular import: a -> b -> a")]
+    graph = {"a": {"b"}, "b": {"a"}}
+    cycles = [["a", "b", "a"]]
+
+    html = format_html_report(findings, Stats(files=2, imports=2), graph, cycles, "cycle-project")
+
+    assert 'data-code="CIRCULAR_IMPORT"' in html
+    assert "Circular import: a -&gt; b -&gt; a" in html
+    assert '<g class="node cycle" data-module="a">' in html
+    assert '<g class="node cycle" data-module="b">' in html
+    assert '<div class="label">Issues</div><div class="value">1</div>' in html
+
+
+def test_cli_writes_html_for_real_cycle_project(tmp_path):
+    # This integration test verifies the complete CLI -> Analyzer -> HTML flow.
+    project = tmp_path / "cycle_project"
+    project.mkdir()
+    (project / "a.py").write_text("import b\n", encoding="utf-8")
+    (project / "b.py").write_text("import a\n", encoding="utf-8")
+    output = tmp_path / "cycle.html"
+
+    project_root = Path(__file__).resolve().parents[1]
+
+    result = subprocess.run(
+        [sys.executable, "-m", "pyinspector", str(project), "--html", str(output)],
+        cwd=project_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    assert "CIRCULAR_IMPORT" in result.stdout
+
+    content = output.read_text(encoding="utf-8")
+    assert "CIRCULAR_IMPORT" in content
+    assert "a -&gt; b -&gt; a" in content
+    assert '<g class="node cycle" data-module="a">' in content
+    assert '<g class="node cycle" data-module="b">' in content
+
+
+def test_cli_writes_html_for_empty_project(tmp_path):
+    # Empty projects should generate valid HTML without findings or graph modules.
+    project = tmp_path / "empty_project"
+    project.mkdir()
+    output = tmp_path / "empty.html"
+
+    project_root = Path(__file__).resolve().parents[1]
+
+    result = subprocess.run(
+        [sys.executable, "-m", "pyinspector", str(project), "--html", str(output)],
+        cwd=project_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    content = output.read_text(encoding="utf-8")
+    assert "No issues found" in content
+    assert "No modules found." in content
+    assert '<div class="label">Issues</div><div class="value">0</div>' in content
