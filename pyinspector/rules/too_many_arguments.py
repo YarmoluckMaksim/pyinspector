@@ -1,3 +1,4 @@
+"""Pravidlo TOO_MANY_ARGUMENTS: hlásí funkce s příliš velkým počtem parametrů."""
 
 import ast
 

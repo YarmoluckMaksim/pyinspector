@@ -1,3 +1,4 @@
+"""Pravidlo DEEP_NESTING: hlásí bloky kódu vnořené hlouběji, než povoluje konfigurace."""
 
 import ast
 

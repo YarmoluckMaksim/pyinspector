@@ -1,3 +1,4 @@
+"""Pravidlo COMPLEX_FUNCTION: hlásí funkce s příliš vysokou cyklomatickou složitostí."""
 
 import ast
 

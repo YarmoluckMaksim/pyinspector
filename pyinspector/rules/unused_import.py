@@ -1,3 +1,5 @@
+"""Pravidlo UNUSED_IMPORT: hlásí importované názvy, které se v souboru nikde nepoužijí."""
+
 import ast
 
 from pyinspector.models import Finding, Context
@@ -49,7 +51,7 @@ class UnusedImport(Rule):
                         file=context.file,
                         line=line,
                         code=self.code,
-                        message=f"Import {original_name} není použit.",
+                        message=f"Import '{original_name}' is not used.",
                     )
                 )
 

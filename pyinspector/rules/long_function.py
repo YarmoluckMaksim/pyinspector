@@ -1,3 +1,4 @@
+"""Pravidlo LONG_FUNCTION: hlásí funkce, které mají více řádků, než povoluje konfigurace."""
 
 import ast
 
