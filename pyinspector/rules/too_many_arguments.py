@@ -1,7 +1,9 @@
 
 import ast
 
-from pyinspector.models import Finding
+from collections.abc import Iterator
+
+from pyinspector.models import Finding, Context
 from pyinspector.registry import Rule, register_rule
 
 
@@ -9,9 +11,9 @@ from pyinspector.registry import Rule, register_rule
 class TooManyArguments(Rule):
     """Kontroluje funkce s příliš velkým počtem parametrů."""
 
-    code = "TOO_MANY_ARGUMENTS"
+    code: str = "TOO_MANY_ARGUMENTS"
 
-    def check(self, tree, context):
+    def check(self, tree: ast.AST, context: Context) -> Iterator[Finding]:
         """
         Vyhledává funkce, které překračují povolený počet parametrů.
 
@@ -31,11 +33,13 @@ class TooManyArguments(Rule):
             # Vyhledáme běžné a asynchronní funkce.
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
 
-                # Získáme poziční parametry včetně pozičních-only parametrů.
-                positional = node.args.posonlyargs + node.args.args
+                # Získáme poziční parametry.
+                positional: list[ast.arg] = (
+                    node.args.posonlyargs + node.args.args
+                )
 
                 # Spočítáme poziční a pouze pojmenované parametry.
-                count = len(node.args.kwonlyargs) + len(positional)
+                count: int = len(node.args.kwonlyargs) + len(positional)
 
                 # Přičteme variabilní poziční parametr (*args).
                 if node.args.vararg is not None:
@@ -46,7 +50,7 @@ class TooManyArguments(Rule):
                     count += 1
 
                 # U metod odečteme automatický parametr self nebo cls.
-                if positional and positional[0].arg == "self" or positional and positional[0].arg == "cls":
+                if positional and positional[0].arg in ("self", "cls"):
                     count -= 1
 
                 # Porovnáme počet parametrů s nastaveným limitem.
