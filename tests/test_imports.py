@@ -110,3 +110,97 @@ def test_tree_stops_on_cycle():
 
     assert lines[0] == "main"
     assert len(lines) == 4
+
+
+def test_collect_imports_skips_all_relative_imports():
+    # Relative imports are skipped even when they name a module (level > 0).
+    tree = ast.parse(
+        "from . import x\n"
+        "from .models import User\n"
+        "from ..utils import helper\n"
+        "from database import connect\n"
+    )
+    assert collect_imports(tree) == {"database"}
+
+
+def test_graph_ignores_relative_import_of_project_module(tmp_path):
+    make_project(tmp_path, {
+        "pkg/db.py": "from .models import User\n",
+        "pkg/models.py": "User = 1\n",
+    })
+
+    graph = build_import_graph(str(tmp_path))
+
+    assert graph["db"] == set()
+
+
+def test_graph_of_project_inside_venv_directory(tmp_path):
+    # The project's own location must not be matched against EXCLUDED_DIRS.
+    project = tmp_path / "venv" / "app"
+    make_project(project, {"main.py": "import users\n", "users.py": ""})
+
+    graph = build_import_graph(str(project))
+
+    assert graph == {"main": {"users"}, "users": set()}
+
+
+def test_graph_reads_bom_file(tmp_path):
+    (tmp_path / "main.py").write_bytes(b"\xef\xbb\xbfimport users\n")
+    (tmp_path / "users.py").write_text("", encoding="utf-8")
+
+    graph = build_import_graph(str(tmp_path))
+
+    assert graph["main"] == {"users"}
+
+
+def test_tree_marks_already_expanded_module():
+    # A shared dependency is expanded once and later shown as "name (*)".
+    graph = {
+        "main": {"a", "b"},
+        "a": {"shared"},
+        "b": {"shared"},
+        "shared": {"leaf"},
+        "leaf": set(),
+    }
+
+    lines = format_import_tree(graph).splitlines()
+
+    assert sum(line.endswith("+-- leaf") for line in lines) == 1
+    assert sum(line.endswith("+-- shared") for line in lines) == 1
+    assert sum(line.endswith("+-- shared (*)") for line in lines) == 1
+
+
+def test_tree_does_not_explode_on_diamond_chain():
+    # Without memoization this graph would print about 2**18 lines.
+    graph = {}
+    for i in range(18):
+        graph[f"m{i}"] = {f"l{i}", f"r{i}"}
+        graph[f"l{i}"] = {f"m{i + 1}"}
+        graph[f"r{i}"] = {f"m{i + 1}"}
+    graph["m18"] = set()
+
+    lines = format_import_tree(graph).splitlines()
+
+    assert len(lines) < 100
+
+
+def test_tree_lists_cycle_only_component():
+    # Modules reachable only through a cycle must still appear in the tree.
+    graph = {"main": set(), "a": {"b"}, "b": {"a"}}
+
+    lines = format_import_tree(graph).splitlines()
+
+    assert lines == ["main", "a", "  +-- b", "        +-- a"]
+
+
+def test_tree_of_graph_that_is_one_cycle():
+    graph = {"a": {"b"}, "b": {"a"}}
+
+    lines = format_import_tree(graph).splitlines()
+
+    assert lines[0] == "a"
+    assert any("+-- b" in line for line in lines)
+
+
+def test_tree_of_empty_graph():
+    assert format_import_tree({}) == "(no modules)"

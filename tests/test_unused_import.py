@@ -61,3 +61,16 @@ def test_ignores_star_import(parse_tree, make_context):
     findings = UnusedImport().check(tree, make_context())
 
     assert findings == []
+
+
+def test_ignores_future_imports(parse_tree, make_context):
+    # from __future__ imports change compiler behaviour and are never "used".
+
+    tree = parse_tree("""\
+        from __future__ import annotations, division
+        import os
+    """)
+
+    findings = UnusedImport().check(tree, make_context())
+
+    assert [f.message for f in findings] == ["Import 'os' is not used."]

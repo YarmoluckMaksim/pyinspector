@@ -13,7 +13,16 @@ class UnusedImport(Rule):
     code: str = "UNUSED_IMPORT"
 
     def check(self, tree: ast.AST, context: Context) -> list[Finding]:
-        """Vyhledá nepoužité importy a vrátí jejich seznam."""
+        """
+        Vyhledá nepoužité importy a vrátí jejich seznam.
+
+        Args:
+            tree: AST strom analyzovaného souboru.
+            context: Kontext analýzy obsahující konfiguraci a cestu k souboru.
+
+        Returns:
+            Seznam nálezů, jeden pro každé nepoužité importované jméno.
+        """
 
         findings: list[Finding] = []
 
@@ -28,6 +37,10 @@ class UnusedImport(Rule):
                     imported_names.append((name, alias.name, node.lineno))
 
             elif isinstance(node, ast.ImportFrom):
+                # "from __future__ import ..." mění chování překladače,
+                # jména se nikdy nepoužívají přímo, takže je nehlásíme.
+                if node.module == "__future__":
+                    continue
                 for alias in node.names:
                     # Hvězdičkové importy nelze jednoduše kontrolovat.
                     if alias.name == "*":

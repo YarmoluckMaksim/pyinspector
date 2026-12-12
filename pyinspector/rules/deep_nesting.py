@@ -26,6 +26,9 @@ class DeepNesting(Rule):
             Seznam nalezených problémů.
         """
         findings: list[Finding] = []
+        # Vnořená třída návštěvníka má vlastní self, proto si pravidlo
+        # uložíme pod jiným jménem a kód bereme z něj.
+        self_rule = self
 
         class NestingVisitor(ast.NodeVisitor):
             """Sleduje hloubku vnoření jednotlivých bloků kódu."""
@@ -35,11 +38,21 @@ class DeepNesting(Rule):
                 self.depth: int = 0
 
             def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
-                """Zpracuje běžnou funkci a sleduje její vlastní vnoření."""
+                """
+                Zpracuje běžnou funkci a sleduje její vlastní vnoření.
+
+                Args:
+                    node: Uzel definice funkce.
+                """
                 self.visit_function(node)
 
             def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
-                """Zpracuje asynchronní funkci a sleduje její vlastní vnoření."""
+                """
+                Zpracuje asynchronní funkci a sleduje její vlastní vnoření.
+
+                Args:
+                    node: Uzel definice asynchronní funkce.
+                """
                 self.visit_function(node)
 
             def visit_function(
@@ -49,6 +62,9 @@ class DeepNesting(Rule):
                 Zpracuje tělo funkce s vlastní hloubkou vnoření.
 
                 Původní hloubku uloží a po dokončení ji obnoví.
+
+                Args:
+                    node: Uzel definice funkce (běžné nebo asynchronní).
                 """
                 saved_depth: int = self.depth
                 self.depth = 0
@@ -60,23 +76,48 @@ class DeepNesting(Rule):
                 self.depth = saved_depth
 
             def visit_If(self, node: ast.If) -> None:
-                """Zkontroluje hloubku vnoření podmínky if."""
+                """
+                Zkontroluje hloubku vnoření podmínky if.
+
+                Args:
+                    node: Uzel podmínky if.
+                """
                 self.check_nesting(node)
 
             def visit_For(self, node: ast.For) -> None:
-                """Zkontroluje hloubku vnoření cyklu for."""
+                """
+                Zkontroluje hloubku vnoření cyklu for.
+
+                Args:
+                    node: Uzel cyklu for.
+                """
                 self.check_nesting(node)
 
             def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
-                """Zkontroluje hloubku vnoření asynchronního cyklu for."""
+                """
+                Zkontroluje hloubku vnoření asynchronního cyklu for.
+
+                Args:
+                    node: Uzel asynchronního cyklu for.
+                """
                 self.check_nesting(node)
 
             def visit_While(self, node: ast.While) -> None:
-                """Zkontroluje hloubku vnoření cyklu while."""
+                """
+                Zkontroluje hloubku vnoření cyklu while.
+
+                Args:
+                    node: Uzel cyklu while.
+                """
                 self.check_nesting(node)
 
             def visit_Try(self, node: ast.Try) -> None:
-                """Zkontroluje hloubku vnoření bloku try."""
+                """
+                Zkontroluje hloubku vnoření bloku try.
+
+                Args:
+                    node: Uzel bloku try.
+                """
                 self.check_nesting(node)
 
             def check_nesting(self, node: ast.AST) -> None:
@@ -84,6 +125,9 @@ class DeepNesting(Rule):
                 Zvýší hloubku vnoření a ověří její překročení limitu.
 
                 Pokud je limit překročen, přidá do výsledků nález.
+
+                Args:
+                    node: Uzel bloku (if, for, async for, while, try).
                 """
                 # Zvýšíme aktuální hloubku vnoření.
                 self.depth += 1
@@ -94,7 +138,7 @@ class DeepNesting(Rule):
                         Finding(
                             file=context.file,
                             line=node.lineno,
-                            code="DEEP_NESTING",
+                            code=self_rule.code,
                             message=(
                                 f"Code nesting exceeds limit "
                                 f"of {context.config.max_nesting}."

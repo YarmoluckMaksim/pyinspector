@@ -14,6 +14,13 @@ import pyinspector.rules
 # a __pycache__ neobsahují zdrojový kód, který by měl smysl kontrolovat.
 EXCLUDED_DIRS: set[str] = {"venv", ".venv", ".git", "__pycache__"}
 
+# Chyby, které mohou nastat při čtení a parsování souboru. RecursionError a
+# MemoryError vyvolá ast.parse u extrémně dlouhých nebo vnořených výrazů,
+# ValueError u zdrojového kódu s nulovým bajtem.
+PARSE_ERRORS: tuple[type[BaseException], ...] = (
+    SyntaxError, UnicodeDecodeError, OSError, RecursionError, MemoryError, ValueError,
+)
+
 
 class Analyzer:
     """Prochází projekt, počítá statistiky a sbírá nálezy ze všech pravidel."""
@@ -27,7 +34,6 @@ class Analyzer:
                 použije se výchozí Config().
         """
         self.config: Config = config or Config()
-        self.syntax_errors: list[tuple[str, Exception]] = []
 
     def analyze(self, project_path: str) -> tuple[list[Finding], Stats]:
         """
@@ -56,29 +62,33 @@ class Analyzer:
 
         findings: list[Finding] = []
         stats = Stats()
-        self.syntax_errors = []
 
         files = sorted(path.rglob("*.py"))
 
         for file in files:
 
-            if any(excluded in file.parts for excluded in EXCLUDED_DIRS):
+            # Vyloučené složky hledáme jen v části cesty uvnitř projektu, aby
+            # projekt, který sám leží např. ve složce venv, nebyl přeskočen celý.
+            relative = file.relative_to(path)
+            if any(excluded in relative.parts for excluded in EXCLUDED_DIRS):
                 continue
 
             stats.files += 1
 
             try:
-                source = file.read_text(encoding="utf-8")
+                # Bajty místo textu: ast.parse sám rozpozná BOM i deklaraci
+                # kódování podle PEP 263.
+                source = file.read_bytes()
                 tree = ast.parse(source, filename=str(file))
 
             # Jeden poškozený soubor (chybná syntaxe, jiné kódování, chybějící
-            # práva) nesmí shodit analýzu celého projektu, proto chybu
-            # zachytíme a zapíšeme ji jako nález.
-            except (SyntaxError, UnicodeDecodeError, OSError) as error:
+            # práva, příliš hluboko vnořený výraz, nulový bajt) nesmí shodit
+            # analýzu celého projektu, proto chybu zachytíme a zapíšeme ji
+            # jako nález.
+            except PARSE_ERRORS as error:
                 stats.syntax_errors += 1
-                self.syntax_errors.append((str(file), error))
                 findings.append(Finding(
-                    file=str(file.relative_to(path)),
+                    file=str(relative),
                     # OSError ani UnicodeDecodeError nemají lineno.
                     line=getattr(error, 'lineno', 0) or 0,
                     code="SYNTAX_ERROR",
@@ -100,14 +110,24 @@ class Analyzer:
 
             # Kontext pro pravidla
             context = Context(
-                file=str(file.relative_to(path)),
+                file=str(relative),
                 config=self.config
             )
 
-            # Spuštění všech registrovaných pravidel
+            # Spuštění všech registrovaných pravidel. Chyba v jednom pravidle
+            # (např. RecursionError na extrémně vnořeném kódu) nesmí shodit
+            # analýzu; zapíše se jako nález a pokračuje se dalším pravidlem.
             for rule_class in RULES:
                 rule = rule_class()
-                findings.extend(rule.check(tree, context))
+                try:
+                    findings.extend(rule.check(tree, context))
+                except Exception as error:
+                    findings.append(Finding(
+                        file=str(relative),
+                        line=0,
+                        code="RULE_ERROR",
+                        message=f"Rule {rule.code} failed: {error!r}",
+                    ))
 
         findings.sort()
 

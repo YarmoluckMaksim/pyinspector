@@ -9,7 +9,7 @@ Semestrální projekt do předmětu **Úvod do Pythonu (UAI/324)**, Přírodově
 ## Požadavky
 
 - Python **3.10+**
-- **Žádné externí závislosti**: analyzátor používá jen standardní knihovnu (`ast`, `pathlib`, `dataclasses`, `abc`, `argparse`, `sys`).
+- **Žádné externí závislosti**: analyzátor používá jen standardní knihovnu (`ast`, `pathlib`, `dataclasses`, `abc`, `argparse`, `sys`, `collections`, `html`).
 - Pro spuštění testů: `pytest`.
 
 ## Spuštění
@@ -33,7 +33,7 @@ pip install -e .
 pyinspector ./eshop
 ```
 
-Nápověda: `python -m pyinspector --help`. Pokud složka neexistuje nebo nejde o složku, program vypíše chybu a skončí s návratovým kódem `1`.
+Nápověda: `python -m pyinspector --help`. Pokud složka neexistuje nebo nejde o složku, program vypíše chybu na standardní chybový výstup (stderr) a skončí s návratovým kódem `1`.
 
 ## Ukázka výstupu
 
@@ -67,7 +67,7 @@ V terminálu je výstup **barevný**: závažné nálezy (`SYNTAX_ERROR`, `COMPL
 
 ## Pravidla a jak se počítají metriky
 
-Všechna pravidla kontrolují běžné funkce (`def`) i asynchronní funkce (`async def`).
+Pravidla `TOO_MANY_ARGUMENTS`, `COMPLEX_FUNCTION` a `LONG_FUNCTION` kontrolují běžné funkce (`def`) i asynchronní funkce (`async def`). `DEEP_NESTING` a `UNUSED_IMPORT` kontrolují i kód na úrovni modulu (mimo funkce).
 
 | Kód | Co hlídá | Výchozí limit |
 |---|---|---|
@@ -120,6 +120,7 @@ Pravidlo zjistí všechna jména zavedená příkazy `import` a `from ... import
   - `from x import y` → `y`.
 - Ve zprávě se ukazuje původní název importu.
 - `from x import *` se přeskakuje.
+- `from __future__ import ...` se přeskakuje (mění chování překladače, jména se v kódu nepoužívají).
 - Použití se hledá v celém souboru, bez rozlišení oborů platnosti (scope).
 
 ### COMPLEX_FUNCTION
@@ -132,7 +133,7 @@ Používá se **zjednodušená cyklomatická složitost**:
 
 Příklad: `if a and b and c:` přidá 1 za `if` a 2 za výraz se třemi operandy. Celková složitost funkce s touto jedinou podmínkou je tedy `1 + 1 + 2 = 4`.
 
-Nepočítají se: `except`, `with`, ternární výraz (`x if c else y`), podmínky v comprehension a `match/case`.
+Nepočítají se: `except`, `with`, ternární výraz (`x if c else y`), `if` v comprehension a `match/case`. Logické výrazy `and` / `or` se ale přičítají všude v těle funkce, tedy i uvnitř podmínky v comprehension, ternárního výrazu nebo `lambda` (např. `[x for x in xs if a and b]` přidá +1).
 
 Vnořené funkce se do složitosti vnější funkce nepočítají, hodnotí se samostatně.
 
@@ -142,7 +143,12 @@ Délka funkce = `end_lineno - lineno + 1`, tj. počet řádků od řádku s `def
 
 ### SYNTAX_ERROR
 
-Pokud soubor obsahuje syntaktickou chybu (nebo ho nejde přečíst jako UTF-8), zapíše se nález `SYNTAX_ERROR` s číslem řádku chyby a **analýza pokračuje** dalšími soubory.
+Pokud soubor nejde naparsovat, zapíše se nález `SYNTAX_ERROR` a **analýza pokračuje** dalšími soubory. Důvodem může být:
+
+- syntaktická chyba: nález má číslo řádku chyby;
+- soubor nejde dekódovat (kódování se určuje stejně jako v Pythonu: UTF-8, BOM nebo deklarace `# -*- coding: ... -*-`), soubor nejde přečíst (např. chybějící práva), obsahuje nulový bajt nebo je příliš hluboko vnořený: nález má řádek `0`, pokud chyba číslo řádku nenese.
+
+Pokud selže samotné pravidlo, zapíše se nález `RULE_ERROR` (řádek `0`) a analýza pokračuje dalšími pravidly a soubory.
 
 ---
 
@@ -153,12 +159,12 @@ PyInspector nehodnotí jen izolované soubory, ale i vazby mezi nimi.
 1. **Sběr importů**: z každého souboru se vezmou názvy importovaných modulů. Bere se jen první část názvu (`os.path` → `os`). Relativní importy (`from . import x`) se zatím přeskakují.
 2. **Rozlišení modulů**: **projektový** modul je takový, pro který v projektu existuje soubor (`users.py` → `users`). Ostatní (standardní knihovna jako `os`, `math`, `sqlite3` i externí balíčky) se do grafu nezahrnují.
 3. **Graf** je slovník `modul → množina projektových modulů, které importuje`.
-4. **Kruhové závislosti** se hledají průchodem do hloubky (DFS). Program si pamatuje aktuální cestu; pokud narazí na modul, který už na cestě je, našel cyklus.
+4. **Kruhové závislosti** se hledají průchodem do hloubky (DFS). Program si pamatuje aktuální cestu; pokud narazí na modul, který už na cestě je, našel cyklus. Již prozkoumané moduly se znovu neprocházejí, proto se hlásí **aspoň jeden cyklus na každou zpětnou hranu**, ne nutně všechny cykly (např. u `a → b → c → a` a `a → c` se vypíše jen první cyklus).
    ```
    Circular imports:
      database -> users -> database
    ```
-5. **Strom importů** začíná u modulů, které nikdo neimportuje (vstupní body, např. `main`). Při cyklu se strom dál nezanořuje, aby výpis nebyl nekonečný.
+5. **Strom importů** začíná u modulů, které nikdo neimportuje (vstupní body, např. `main`). Při cyklu se strom dál nezanořuje, aby výpis nebyl nekonečný. Modul, jehož závislosti už byly jednou vypsány, se při dalším výskytu označí `(*)` a jeho podstrom se neopakuje. Moduly, na které se z vstupních bodů nedá dojít (skupina modulů, které se importují jen navzájem v cyklu), se vypíšou na konci jako samostatné stromy. Prázdný projekt vypíše `(no modules)`.
 
 ---
 
@@ -167,7 +173,11 @@ PyInspector nehodnotí jen izolované soubory, ale i vazby mezi nimi.
 - **`UNUSED_IMPORT`:**
   - neřeší `__all__`: import, který se jen re-exportuje, se nahlásí jako nepoužitý;
   - nevidí jména použitá pouze v řetězcových anotacích (`"Foo"`).
-- **Graf importů:** název modulu se odvozuje z názvu souboru; relativní importy se zatím přeskakují.
+- **Graf importů:**
+  - název modulu se odvozuje z názvu souboru (bez složky); relativní importy se zatím přeskakují;
+  - nepodporuje balíčky: `pkg/__init__.py` se v grafu objeví jako modul `__init__`, `pkg/db.py` jako `db` a `import pkg.db` se zkrátí na `pkg`, ke kterému žádný soubor neexistuje, takže hrana chybí;
+  - dva soubory se stejným názvem v různých složkách (`a/utils.py`, `b/utils.py`) splynou do jednoho uzlu `utils`.
+- **Symlinky:** soubory se hledají přes `Path.rglob`, takže symlinky na složky se nenásledují, symlinky na jednotlivé `.py` soubory se analyzují (i když vedou mimo projekt). Chování se může lišit podle verze Pythonu.
 
 ---
 
@@ -178,6 +188,8 @@ Limity lze nastavit přímo z příkazové řádky:
 ```bash
 python -m pyinspector ./eshop --max-args 7 --max-complexity 15
 ```
+
+Hodnoty musí být celá čísla alespoň `1`, jinak argparse vypíše chybu a skončí s kódem `2`.
 
 | Volba | Výchozí hodnota |
 |---|---|
@@ -206,9 +218,19 @@ from pyinspector.models import Config
 findings, stats = Analyzer(Config(max_args=7, max_function_length=30)).analyze("./eshop")
 ```
 
+## HTML report
+
+Kromě textového výstupu lze uložit samostatný HTML report (jeden soubor, bez externích závislostí) se statistikami, filtrovatelnou tabulkou nálezů a grafem importů, ve kterém jsou kruhové závislosti zvýrazněné červeně:
+
+```bash
+python -m pyinspector ./eshop --html report.html
+```
+
+Textový výstup do terminálu zůstává stejný; navíc se vypíše `HTML report saved to report.html`.
+
 ## Ignorované složky
 
-Při procházení projektu se přeskakují složky `venv`, `.venv`, `.git` a `__pycache__`.
+Při procházení projektu se přeskakují složky `venv`, `.venv`, `.git` a `__pycache__`. Hledají se jen v cestě **uvnitř** analyzované složky, takže projekt, který sám leží např. ve složce `venv`, se analyzuje normálně.
 
 ---
 
@@ -221,6 +243,7 @@ pyinspector/
 ├── models.py        # datové třídy Finding, Config, Stats, Context
 ├── registry.py      # základní třída Rule, dekorátor @register_rule, registr RULES
 ├── report.py        # textový (barevný) report
+├── html_report.py   # samostatný HTML report (--html)
 ├── imports.py       # graf importů, kruhové závislosti, strom
 └── rules/           # jednotlivá pravidla
 tests/               # unit a integrační testy (pytest)

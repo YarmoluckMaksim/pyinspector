@@ -35,7 +35,10 @@ class LongFunction(Rule):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
 
                 # Vypočítáme počet řádků funkce.
-                count: int = node.end_lineno - node.lineno + 1
+                # end_lineno je v typech Optional; u uzlů z ast.parse je
+                # vždy vyplněné, fallback jen uspokojí typovou kontrolu.
+                end_line: int = node.end_lineno or node.lineno
+                count: int = end_line - node.lineno + 1
 
                 # Porovnáme délku funkce s nastaveným limitem.
                 if count > context.config.max_function_length:

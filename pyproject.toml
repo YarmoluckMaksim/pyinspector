@@ -18,9 +18,10 @@ dev = [
 pyinspector = "pyinspector.__main__:main"
 
 [tool.setuptools.packages.find]
-where = [""]
+where = ["."]
 include = ["pyinspector*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-ra"
