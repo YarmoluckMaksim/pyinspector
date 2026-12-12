@@ -1,7 +1,6 @@
-
 import ast
 
-from pyinspector.models import Finding
+from pyinspector.models import Finding, Context
 from pyinspector.registry import Rule, register_rule
 
 
@@ -9,74 +8,49 @@ from pyinspector.registry import Rule, register_rule
 class UnusedImport(Rule):
     """Kontroluje importy, které nejsou v Python kódu použity."""
 
-    code = "UNUSED_IMPORT"
+    code: str = "UNUSED_IMPORT"
 
-    def check(self, tree, context):
-        """
-        Vyhledává nepoužité importy v AST stromu.
+    def check(self, tree: ast.AST, context: Context) -> list[Finding]:
+        """Vyhledá nepoužité importy a vrátí jejich seznam."""
 
-        Nejprve zaznamená všechny importy, následně zjistí
-        použitá jména a porovná je s importovanými názvy.
+        findings: list[Finding] = []
 
-        Args:
-            tree: AST strom analyzovaného souboru.
-            context: Kontext analýzy obsahující cestu k souboru.
+        # Uložíme si všechny importované názvy.
+        imported_names: list[tuple[str, str, int]] = []
 
-        Returns:
-            Seznam nalezených nepoužitých importů.
-        """
-        findings = []
-
-        # Seznam importovaných názvů, jejich původních názvů a řádků.
-        imported_names = []
-
-        # Projdeme AST strom a vyhledáme všechny importy.
         for node in ast.walk(tree):
 
-            # Zpracujeme běžné importy (import modul).
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     name = alias.asname or alias.name.split(".")[0]
+                    imported_names.append((name, alias.name, node.lineno))
 
-                    imported_names.append(
-                        (name, alias.name, node.lineno)
-                    )
-
-            # Zpracujeme importy z konkrétního modulu (from ... import ...).
             elif isinstance(node, ast.ImportFrom):
                 for alias in node.names:
-
-                    # Hromadný import (*) přeskočíme.
+                    # Hvězdičkové importy nelze jednoduše kontrolovat.
                     if alias.name == "*":
                         continue
 
                     name = alias.asname or alias.name
+                    imported_names.append((name, alias.name, node.lineno))
 
-                    imported_names.append(
-                        (name, alias.name, node.lineno)
-                    )
-
-        # Zjistíme názvy proměnných a objektů, které se v kódu používají.
-        used_names = {
+        # Zjistíme názvy, které jsou skutečně použité v kódu.
+        used_names: set[str] = {
             node.id
             for node in ast.walk(tree)
-            if isinstance(node, ast.Name)
-            and isinstance(node.ctx, ast.Load)
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
         }
 
-        # Porovnáme importované názvy s názvy použitými v kódu.
+        # Porovnáme importované názvy s použitými.
         for name, original_name, line in imported_names:
-
-            # Pokud importovaný název není použit, vytvoříme nález.
             if name not in used_names:
                 findings.append(
                     Finding(
                         file=context.file,
                         line=line,
                         code=self.code,
-                        message=f"Import '{original_name}' is not used."
+                        message=f"Import {original_name} není použit.",
                     )
                 )
 
-        # Vrátíme seznam nalezených nepoužitých importů.
         return findings

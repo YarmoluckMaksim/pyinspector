@@ -1,7 +1,7 @@
 
 import ast
 
-from pyinspector.models import Finding
+from pyinspector.models import Finding, Context
 from pyinspector.registry import Rule, register_rule
 
 
@@ -9,9 +9,9 @@ from pyinspector.registry import Rule, register_rule
 class ComplexFunction(Rule):
     """Kontroluje cyklomatickou složitost funkcí v Python kódu."""
 
-    code = "COMPLEX_FUNCTION"
+    code: str = "COMPLEX_FUNCTION"
 
-    def check(self, tree, context):
+    def check(self, tree: ast.AST, context: Context) -> list[Finding]:
         """
         Analyzuje funkce v AST stromu a hledá příliš složité funkce.
 
@@ -25,49 +25,49 @@ class ComplexFunction(Rule):
         Returns:
             Seznam nalezených problémů.
         """
-        findings = []
+        findings: list[Finding] = []
 
         class ComplexityVisitor(ast.NodeVisitor):
             """Počítá cyklomatickou složitost jednotlivých funkcí."""
 
-            def __init__(self):
+            def __init__(self) -> None:
                 """Nastaví výchozí složitost funkce na hodnotu 1."""
-                self.complexity = 1
+                self.complexity: int = 1
 
-            def visit_FunctionDef(self, node):
+            def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
                 """Přeskočí vnořené funkce, které se analyzují samostatně."""
                 pass
 
-            def visit_AsyncFunctionDef(self, node):
+            def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
                 """Přeskočí vnořené asynchronní funkce."""
                 pass
 
-            def visit_If(self, node):
+            def visit_If(self, node: ast.If) -> None:
                 """Zvýší složitost při výskytu podmínky if."""
                 self.complexity += 1
                 self.generic_visit(node)
 
-            def visit_For(self, node):
+            def visit_For(self, node: ast.For) -> None:
                 """Zvýší složitost při výskytu cyklu for."""
                 self.complexity += 1
                 self.generic_visit(node)
 
-            def visit_AsyncFor(self, node):
+            def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
                 """Zvýší složitost při výskytu asynchronního cyklu for."""
                 self.complexity += 1
                 self.generic_visit(node)
 
-            def visit_While(self, node):
+            def visit_While(self, node: ast.While) -> None:
                 """Zvýší složitost při výskytu cyklu while."""
                 self.complexity += 1
                 self.generic_visit(node)
 
-            def visit_Try(self, node):
+            def visit_Try(self, node: ast.Try) -> None:
                 """Zvýší složitost při použití bloku try."""
                 self.complexity += 1
                 self.generic_visit(node)
 
-            def visit_BoolOp(self, node):
+            def visit_BoolOp(self, node: ast.BoolOp) -> None:
                 """Zvýší složitost podle počtu logických operátorů."""
                 self.complexity += len(node.values) - 1
                 self.generic_visit(node)
@@ -99,6 +99,5 @@ class ComplexFunction(Rule):
                             )
                         )
                     )
-
         # Vrátíme seznam nalezených problémů.
         return findings
