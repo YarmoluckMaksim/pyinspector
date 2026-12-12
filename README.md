@@ -77,6 +77,7 @@ Pravidla `TOO_MANY_ARGUMENTS`, `COMPLEX_FUNCTION` a `LONG_FUNCTION` kontrolují 
 | `COMPLEX_FUNCTION` | vysoká cyklomatická složitost | 10 |
 | `LONG_FUNCTION` | příliš dlouhá funkce | 50 řádků |
 | `SYNTAX_ERROR` | soubor nejde naparsovat | – |
+| `CIRCULAR_IMPORT` | kruhová závislost mezi lokálními moduly | – |
 
 Nález vzniká, když hodnota limit **překročí** (hodnota rovná limitu je v pořádku).
 
@@ -150,6 +151,14 @@ Pokud soubor nejde naparsovat, zapíše se nález `SYNTAX_ERROR` a **analýza po
 
 Pokud selže samotné pravidlo, zapíše se nález `RULE_ERROR` (řádek `0`) a analýza pokračuje dalšími pravidly a soubory.
 
+### CIRCULAR_IMPORT
+
+Pokud se najde kruhová závislost mezi moduly, zapíše se nález `CIRCULAR_IMPORT` a **analýza pokračuje** dalšími soubory. Nález obsahuje seznam modulů zapojených do cyklu.
+
+```
+   database.py:1: CIRCULAR_IMPORT - Circular import: database -> users -> database
+```
+
 ---
 
 ## Analýza celého projektu: graf importů
@@ -159,7 +168,7 @@ PyInspector nehodnotí jen izolované soubory, ale i vazby mezi nimi.
 1. **Sběr importů**: z každého souboru se vezmou názvy importovaných modulů. Bere se jen první část názvu (`os.path` → `os`). Relativní importy (`from . import x`) se zatím přeskakují.
 2. **Rozlišení modulů**: **projektový** modul je takový, pro který v projektu existuje soubor (`users.py` → `users`). Ostatní (standardní knihovna jako `os`, `math`, `sqlite3` i externí balíčky) se do grafu nezahrnují.
 3. **Graf** je slovník `modul → množina projektových modulů, které importuje`.
-4. **Kruhové závislosti** se hledají průchodem do hloubky (DFS). Program si pamatuje aktuální cestu; pokud narazí na modul, který už na cestě je, našel cyklus. Již prozkoumané moduly se znovu neprocházejí, proto se hlásí **aspoň jeden cyklus na každou zpětnou hranu**, ne nutně všechny cykly (např. u `a → b → c → a` a `a → c` se vypíše jen první cyklus).
+4. **Kruhové závislosti** se hledají průchodem do hloubky (DFS). Program si pamatuje aktuální cestu; pokud narazí na modul, který už na cestě je, našel cyklus. Již prozkoumané moduly se znovu neprocházejí, proto se hlásí **aspoň jeden cyklus na každou zpětnou hranu**, ne nutně všechny cykly (např. u `a → b → c → a` a `a → c` se vypíše jen první cyklus). Každý nalezený cyklus se převede na běžný nález `CIRCULAR_IMPORT`, který se objeví ve warning výstupu, v celkovém počtu problémů, v textovém reportu i v HTML reportu.
    ```
    Circular imports:
      database -> users -> database
@@ -304,6 +313,9 @@ python -m pytest
 Testy obsahují:
 
 - **unit testy** pro každé pravidlo (hraniční hodnoty, `async` funkce, vnořené funkce),
+- **testy importního grafu**: top-level importy, ignorované složky, syntaktické chyby, krátké i dlouhé cykly, strom importů a sdílené závislosti,
+- **testy `CIRCULAR_IMPORT`**: cyklus se převede na běžný nález a zahrne se do textového i HTML reportu,
+- **testy HTML reportu**: statistiky, tabulka nálezů, escape HTML, filtrování pravidel a zvýraznění kruhových závislostí,
 - **integrační testy**: analýza více souborů, pokračování po syntaktické chybě, deterministické pořadí, chybné cesty, textový report a spuštění CLI jako podprocesu.
 
 ---
